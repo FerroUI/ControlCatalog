@@ -1,0 +1,129 @@
+name: Follow FerroUI main
+
+# Keeps the published catalog at the newest commit of FerroUI's main without building it again.
+#
+# Every push to FerroUI's main runs its Pages workflow (FerroUI/.github/workflows/pages.yml), which
+# builds this same site (`scripts/build-browser.sh control-catalog-browser --both`), tests it in
+# headless Chrome, checks the size budget and uploads it as its `github-pages` artifact. This workflow
+# looks for the newest successful run of that workflow on main. When its commit is newer than the
+# submodule, it deploys that run's artifact here and then moves the submodule to that commit, so the
+# submodule always names the commit the published site was built from.
+#
+# It runs every 15 minutes and on a `ferroui-main` repository dispatch (a push hook can send one), and
+# can be run by hand. The commit that moves the submodule is pushed with the workflow's token, so it does
+# not start ci.yml: the site is not built a second time. A push to main by hand still builds the site
+# from the submodule with ci.yml.
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  repository_dispatch:
+    types: [ferroui-main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One update at a time; a newer one waits for the running one.
+concurrency:
+  group: follow-main
+  cancel-in-progress: false
+
+env:
+  FERROUI: wieslawsoltes/FerroUI
+
+jobs:
+  check:
+    name: Newest tested site of FerroUI main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      update: ${{ steps.newest.outputs.update }}
+      sha: ${{ steps.newest.outputs.sha }}
+      run: ${{ steps.newest.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pinned=$(git ls-tree HEAD FerroUI | awk '{print $3}')
+          read -r run sha < <(gh api "repos/$FERROUI/actions/workflows/pages.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.id) \(.head_sha)"')
+          echo "Submodule: $pinned"
+          echo "Newest successful Pages run of FerroUI main: $run at $sha"
+          update=false
+          if [ -n "$sha" ] && [ "$sha" != "$pinned" ]; then
+            # Only forward: the run's commit must be a descendant of the submodule's commit.
+            status=$(gh api "repos/$FERROUI/compare/$pinned...$sha" --jq .status)
+            echo "FerroUI $pinned...$sha: $status"
+            [ "$status" = ahead ] && update=true
+          fi
+          echo "update=$update" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$update" = true ]; then
+            echo "Publishing the site of FerroUI [\`${sha:0:9}\`](https://github.com/$FERROUI/commit/$sha) (Pages run $run)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Up to date with FerroUI [\`${pinned:0:9}\`](https://github.com/$FERROUI/commit/$pinned)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  stage:
+    name: Take the tested site
+    needs: check
+    if: needs.check.outputs.update == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: github-pages
+          repository: ${{ env.FERROUI }}
+          run-id: ${{ needs.check.outputs.run }}
+          github-token: ${{ github.token }}
+          path: artifact
+      - name: Unpack the site
+        run: |
+          mkdir site
+          tar -xf artifact/artifact.tar -C site
+          test -f site/index.html
+          du -sh site
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: [check, stage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  pin:
+    name: Move the submodule
+    needs: [check, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Commit the submodule at the published commit
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          git update-index --cacheinfo "160000,$SHA,FerroUI"
+          git -c user.name="Wiesław Šoltés" -c user.email="wieslawsoltes@users.noreply.github.com" \
+            commit -m "Follow FerroUI main ${SHA:0:9}"
+          git push origin HEAD:main

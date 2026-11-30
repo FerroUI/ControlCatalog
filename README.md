@@ -20,6 +20,7 @@ GitHub Pages.
 |---|---|
 | `FerroUI/` | FerroUI as a git submodule, pinned to a commit of its `main`; the catalog, its browser host and the framework crates build from it |
 | `.github/workflows/ci.yml` | the build of the site, its tests in headless Chrome and its deployment to GitHub Pages |
+| `.github/workflows/follow-main.yml` | the deployment of the site FerroUI's Pages workflow built and tested, at the newest commit of FerroUI's `main` |
 
 ## Build
 
@@ -46,8 +47,15 @@ without threads, which is quicker, into `FerroUI/target/browser/control-catalog-
 
 ## Update FerroUI
 
-Point the submodule at the newest commit of FerroUI's `main` and push; the push to `main` publishes
-the site built from it:
+The published site follows FerroUI's `main` by itself. Every push to FerroUI's `main` runs its Pages
+workflow, which builds this site, tests it in headless Chrome and checks its size budget.
+`.github/workflows/follow-main.yml` looks for the newest successful run of that workflow every 15
+minutes. When its commit is newer than the submodule, it deploys that run's site here and moves the
+submodule to the commit, so the submodule always names the commit the published site was built from.
+Nothing is built a second time, and a commit of FerroUI whose site failed its tests is not published.
+
+To pin a commit by hand, point the submodule at it and push; the push to `main` builds the site from
+the submodule with `ci.yml` and publishes it:
 
 ```sh
 git -C FerroUI fetch origin && git -C FerroUI checkout origin/main
