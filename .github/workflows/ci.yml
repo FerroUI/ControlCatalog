@@ -9,6 +9,11 @@ name: CI
 # The site carries two WebAssembly modules, the one built without threads and the one built with
 # them, and its host page chooses one (FerroUI/scripts/browser/combine-site.mjs). Every URL of the
 # site is relative, so it works below the /ControlCatalog/ path of the Pages site.
+#
+# GitHub Pages compresses responses with gzip only, so the two modules are packaged with brotli as
+# FerroUI's Pages workflow packages them (`--both --brotli`, FerroUI #1550): each is published as
+# `<module>.wasm.br` and decoded by the loader of the page, which keeps the decoded module in Cache
+# Storage for later visits (FerroUI/docs/apps.md, "Brotli for GitHub Pages").
 
 on:
   push:
@@ -47,17 +52,26 @@ jobs:
           ferroui: FerroUI
           threads: true
       # The site without threads (target/browser), the site with threads (target/browser-threads) and
-      # the one that is published, composed of the two (target/browser-both).
+      # the one that is published, composed of the two and packaged with brotli (target/browser-both).
       - name: Build the site
-        run: FerroUI/scripts/build-browser.sh control-catalog-browser --both
+        run: FerroUI/scripts/build-browser.sh control-catalog-browser --both --brotli
       - name: Test the module without threads
         run: node FerroUI/scripts/browser/tests/control_catalog.test.mjs target/browser/control-catalog-browser
       - name: Test the module with threads
         run: node FerroUI/scripts/browser/tests/control_catalog.test.mjs target/browser-threads/control-catalog-browser
-      - name: Test the site (which module its page loads)
+      - name: What a page switch of the site costs, against its budget
+        run: |
+          node FerroUI/scripts/browser/tests/navigation_cost.test.mjs target/browser/control-catalog-browser
+          node FerroUI/scripts/browser/tests/navigation_cost.test.mjs target/browser-threads/control-catalog-browser
+      - name: Test the site (which module its page loads, decoded from its .wasm.br file)
         run: node FerroUI/scripts/browser/tests/site_loader.test.mjs target/browser-both/control-catalog-browser
+      - name: Sizes of the module without threads
+        run: node FerroUI/scripts/browser/module-sizes.mjs target/browser/control-catalog-browser | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Sizes of the module with threads
+        run: node FerroUI/scripts/browser/module-sizes.mjs target/browser-threads/control-catalog-browser | tee -a "$GITHUB_STEP_SUMMARY"
+      # Its last table gives the bytes on the wire of each module: what a visit downloads.
       - name: Sizes of the published site
-        run: node FerroUI/scripts/browser/module-sizes.mjs target/browser-both/control-catalog-browser >> "$GITHUB_STEP_SUMMARY"
+        run: node FerroUI/scripts/browser/module-sizes.mjs target/browser-both/control-catalog-browser | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: target/browser-both/control-catalog-browser
