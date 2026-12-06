@@ -39,6 +39,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: true
+      - name: Initialize nested ProGPU submodule
+        run: git -C FerroUI submodule update --init third_party/ProGPU
       - name: The submodule is a commit of FerroUI
         run: git -C FerroUI log -1 --format='FerroUI %H %s'
       - uses: ./FerroUI/.github/actions/browser-toolchain
