@@ -3,7 +3,7 @@ name: Follow FerroUI main
 # Keeps the published catalog at the newest commit of FerroUI's main without building it again.
 #
 # Every push to FerroUI's main runs its Pages workflow (FerroUI/.github/workflows/pages.yml), which
-# builds this same site (`scripts/build-browser.sh control-catalog-browser --both`), tests it in
+# builds this same site (`scripts/build-browser.sh control-catalog-browser --both --brotli`), tests it in
 # headless Chrome, checks the size budget and uploads it as its `github-pages` artifact. This workflow
 # looks for the newest successful run of that workflow on main. When its commit is newer than the
 # submodule, it deploys that run's artifact here and then moves the submodule to that commit, so the
