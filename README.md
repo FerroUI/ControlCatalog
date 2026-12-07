@@ -45,6 +45,10 @@ The site is written to `FerroUI/target/browser-both/control-catalog-browser`; se
 with any static web server. Without `--both` and `--threads` the script builds only the module
 without threads, which is quicker, into `FerroUI/target/browser/control-catalog-browser`.
 
+The published site is packaged with brotli (`--both --brotli`): GitHub Pages compresses with gzip
+only, so each module is published as `<module>.wasm.br` and the loader of the page decodes it while
+it downloads. For a local server that negotiates compression itself, build without `--brotli`.
+
 ## Update FerroUI
 
 The published site follows FerroUI's `main` by itself. Every push to FerroUI's `main` runs its Pages
